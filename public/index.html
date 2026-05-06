@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OUT CRM</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=DM+Serif+Display&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'DM Sans',sans-serif;background:#f4f1ee;min-height:100vh;color:#1a1a1a}
+::-webkit-scrollbar{width:6px}::-webkit-scrollbar-thumb{background:#c5b9ad;border-radius:3px}
+input,select,textarea{font-family:inherit;background:#fff;color:#1a1a1a;border:1.5px solid #e0d8d0;border-radius:8px;padding:8px 12px;font-size:13px;outline:none;width:100%}
+input:focus,select:focus,textarea:focus{border-color:#2d2420}
+.tab-btn{background:none;border:none;cursor:pointer;font-family:inherit;padding:7px 14px;border-radius:7px;font-size:13px;font-weight:600;transition:all .15s}
+.chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex-shrink:0}
+.btn{background:#2d2420;color:#fff;border:none;padding:8px 16px;border-radius:8px;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.btn:hover{background:#4a3b35}
+.btn-sec{background:#ede9e5;color:#1a1a1a;border:none;padding:8px 14px;border-radius:8px;font-family:inherit;font-size:13px;cursor:pointer}
+.btn-sec:hover{background:#ddd6cf}
+.btn-red{background:#fce4ec;color:#c62828;border:none;padding:6px 12px;border-radius:7px;font-family:inherit;font-size:12px;cursor:pointer}
+.btn-red:hover{background:#f8bbd0}
+.back-btn{background:#ede9e5;border:none;padding:7px 14px;border-radius:7px;cursor:pointer;font-family:inherit;font-size:13px;margin-bottom:16px}
+.card{background:#fff;border-radius:13px;border:1px solid #ede9e5;padding:18px 20px}
+.stat{background:#f4f1ee;border-radius:10px;padding:12px 16px;min-width:100px}
+.rh:hover{background:#f0ece8!important;cursor:pointer}
+th{padding:10px 12px;text-align:left;font-weight:700;font-size:10px;color:#888;letter-spacing:0.5px;text-transform:uppercase;background:#f9f6f3;border-bottom:1.5px solid #ede9e5}
+td{padding:9px 12px;border-bottom:1px solid #f4f0ec;font-size:13px}
+table{width:100%;border-collapse:collapse}
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100;display:flex;align-items:center;justify-content:center;padding:20px}
+.modal{background:#fff;border-radius:16px;width:100%;max-width:600px;max-height:90vh;overflow-y:auto;padding:28px}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.form-group{margin-bottom:12px}
+.form-label{font-size:11px;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:0.4px;display:block;margin-bottom:5px}
+.toggle-row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.toggle{display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:7px;background:#f4f1ee;cursor:pointer;font-size:12px;user-select:none}
+.toggle.on{background:#e8f5e9;color:#2e7d32}
+.toast{position:fixed;bottom:24px;right:24px;background:#2d2420;color:#fff;padding:12px 20px;border-radius:10px;font-size:13px;z-index:200;opacity:0;transition:opacity .3s}
+.toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast" class="toast"></div>
+
+<script>
+const FLAG={Deutschland:"🇩🇪",Schweiz:"🇨🇭",Österreich:"🇦🇹",Niederlande:"🇳🇱"};
+let DB={kunden:[],linde:[],konditionen:[],reisen:[],planung:[]};
+let ST={tab:"kunden",search:"",land:"Alle",liste:"Alle",stat:"Alle",sel:null,selR:null,modal:null,editData:null};
+
+// ── API ─────────────────────────────────────────────────
+async function api(method,path,body){
+  const res=await fetch('/api'+path,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  return res.json();
+}
+async function loadAll(){
+  const [k,l,ko,r]=await Promise.all([api('GET','/kunden'),api('GET','/linde'),api('GET','/konditionen'),api('GET','/reisen')]);
+  DB.kunden=k; DB.linde=l; DB.konditionen=ko; DB.reisen=r;
+  render();
+}
+
+function toast(msg){
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),2500);
+}
+
+// ── RENDER ──────────────────────────────────────────────
+function render(){
+  const app=document.getElementById("app");
+  const laender=["Alle",...new Set(DB.kunden.map(c=>c.land))].sort((a,b)=>a==="Alle"?-1:a.localeCompare(b));
+  const filtered=DB.kunden.filter(c=>{
+    const s=ST.search.toLowerCase();
+    return(!s||[c.firma,c.k,c.ort,c.e].some(v=>(v||"").toLowerCase().includes(s)))
+      &&(ST.land==="Alle"||c.land===ST.land)
+      &&(ST.liste==="Alle"||c.liste===ST.liste)
+      &&(ST.stat==="Alle"||c.s===ST.stat);
+  });
+
+  let html=`<div style="background:#2d2420;color:#f4f1ee;padding:14px 24px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;position:sticky;top:0;z-index:10">
+    <div><div style="font-family:'DM Serif Display',serif;font-size:20px">OUT CRM</div><div style="font-size:11px;color:#a89080">${DB.kunden.length} Kontakte · ${DB.reisen.length} Reisen 2026</div></div>
+    <div style="display:flex;gap:4px;flex-wrap:wrap">
+      ${[["kunden","👥 Kunden"],["reisen","✈️ Reisen"],["linde","🪑 LINDE"],["konditionen","📊 Konditionen"]].map(([t,l])=>`<button class="tab-btn" onclick="go('tab','${t}')" style="color:${ST.tab===t?"#2d2420":"#a89080"};background:${ST.tab===t?"#f4f1ee":"transparent"}">${l}</button>`).join("")}
+    </div>
+  </div>
+  <div style="padding:22px 24px;max-width:1300px;margin:0 auto">`;
+
+  // ── KUNDEN LIST
+  if(ST.tab==="kunden"&&!ST.sel){
+    html+=`<div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center">
+      <input value="${(ST.search||"").replace(/"/g,'&quot;')}" oninput="go('search',this.value)" placeholder="🔍 Firma, Kontakt, Ort..." style="flex:1;min-width:180px;width:auto">
+      <select onchange="go('land',this.value)" style="width:auto">${laender.map(o=>`<option${ST.land===o?" selected":""}>${o}</option>`).join("")}</select>
+      <select onchange="go('liste',this.value)" style="width:auto">${["Alle","Prio","B"].map(o=>`<option${ST.liste===o?" selected":""}>${o}</option>`).join("")}</select>
+      <select onchange="go('stat',this.value)" style="width:auto">${["Alle","aktiv","inaktiv"].map(o=>`<option${ST.stat===o?" selected":""}>${o}</option>`).join("")}</select>
+      <button class="btn" onclick="openNew()">+ Neuer Kontakt</button>
+    </div>
+    <div style="font-size:12px;color:#888;margin-bottom:8px">${filtered.length} von ${DB.kunden.length} Kontakten</div>
+    <div style="background:#fff;border-radius:13px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.06)">
+    <table><thead><tr>${["","Land/Ort","Firma","Kontakt","Liste","B2C","Proj.","pCON","Reise 2026",""].map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>
+    ${filtered.map((c,i)=>{
+      const dot=c.s==="aktiv"?"#4caf50":"#ef5350";
+      const lc=c.liste==="Prio"?"#b45309":"#1565c0";
+      const lb=c.liste==="Prio"?"#fff8e1":"#e3f2fd";
+      return `<tr style="background:${i%2===0?"#fff":"#fdfcfb"}">
+        <td class="rh" onclick="selC(${c.id})"><span class="dot" style="background:${dot}"></span></td>
+        <td class="rh" onclick="selC(${c.id})" style="font-size:12px;color:#666">${FLAG[c.land]||"🌍"} ${c.ort}</td>
+        <td class="rh" onclick="selC(${c.id})" style="font-weight:600;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${c.firma}</td>
+        <td class="rh" onclick="selC(${c.id})" style="color:#555">${c.k||"—"}</td>
+        <td><span class="chip" style="background:${lb};color:${lc}">${c.liste}</span></td>
+        <td>${c.b2c?"✓":"—"}</td><td>${c.proj?"✓":"—"}</td><td>${c.pcon?"✓":"—"}</td>
+        <td style="font-size:11px;color:${c.r26?"#1a56db":"#ccc"}">${c.r26||"—"}</td>
+        <td><button class="btn-sec" style="padding:4px 10px;font-size:11px" onclick="openEdit(${c.id})">✏️</button></td>
+      </tr>`;
+    }).join("")}
+    </tbody></table></div>`;
+  }
+
+  // ── KUNDEN DETAIL
+  else if(ST.tab==="kunden"&&ST.sel){
+    const c=DB.kunden.find(x=>x.id===ST.sel);
+    if(!c){ST.sel=null;render();return;}
+    const dot=c.s==="aktiv"?"#4caf50":"#ef5350";
+    const bg=c.s==="aktiv"?"#e8f5e9":"#fce4ec";
+    const tc=c.s==="aktiv"?"#2e7d32":"#c62828";
+    html+=`<div style="display:flex;gap:10px;margin-bottom:16px;align-items:center">
+      <button class="back-btn" style="margin-bottom:0" onclick="go('sel',null)">← Zurück</button>
+      <button class="btn" onclick="openEdit(${c.id})">✏️ Bearbeiten</button>
+      <button class="btn-red" onclick="deleteKunde(${c.id})">🗑 Löschen</button>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;margin-bottom:16px">
+          <div><div style="font-family:'DM Serif Display',serif;font-size:18px">${c.firma}</div><div style="font-size:13px;color:#888;margin-top:3px">${FLAG[c.land]||"🌍"} ${c.ort}, ${c.land}</div></div>
+          <span style="background:${bg};color:${tc};padding:3px 10px;border-radius:20px;font-size:12px;font-weight:600;display:flex;align-items:center;gap:5px;height:fit-content"><span class="dot" style="background:${dot}"></span>${c.s}</span>
+        </div>
+        ${[["Kontakt",c.k],["E-Mail",c.e],["Telefon",c.t],["Liste",c.liste]].map(([l,v])=>`<div style="display:flex;gap:10px;margin-bottom:9px"><span style="font-size:12px;color:#888;min-width:80px">${l}</span><span style="font-size:13px;font-weight:500;word-break:break-all">${v||"—"}</span></div>`).join("")}
+      </div>
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:12px;font-size:14px">Eigenschaften</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          ${[["B2C Händler",c.b2c],["Projekthändler",c.proj],["Planung",c.plan],["Ausstellung",c.aus],["pCON",c.pcon],["Stofffächer",c.stoff],["Musterbox",c.mbox],["Atelier",c.atel]].map(([l,v])=>`<div style="display:flex;justify-content:space-between;padding:7px 10px;background:#f9f6f3;border-radius:7px;font-size:12px"><span>${l}</span><span style="font-weight:700;color:${v?"#2e7d32":"#bbb"}">${v?"JA":"NEIN"}</span></div>`).join("")}
+        </div>
+      </div>
+      ${(c.r25||c.r26)?`<div class="card" style="grid-column:1/-1">
+        <div style="font-weight:700;margin-bottom:12px;font-size:14px">✈️ Reisen & Treffen</div>
+        <div style="display:flex;gap:14px">
+          ${c.r25?`<div style="background:#f4f1ee;border-radius:9px;padding:10px 15px;flex:1"><div style="font-size:11px;color:#888;margin-bottom:3px">2025</div><div style="font-size:13px;font-weight:600">${c.r25}</div></div>`:""}
+          ${c.r26?`<div style="background:#e8f0fe;border-radius:9px;padding:10px 15px;flex:1"><div style="font-size:11px;color:#888;margin-bottom:3px">2026</div><div style="font-size:13px;font-weight:600;color:#1a56db">${c.r26}</div></div>`:""}
+        </div>
+      </div>`:""}
+    </div>`;
+  }
+
+  // ── REISEN
+  else if(ST.tab==="reisen"&&!ST.selR){
+    html+=`<div style="font-family:'DM Serif Display',serif;font-size:19px;margin-bottom:16px">Reisen 2026</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-bottom:24px">
+      ${DB.reisen.map((r,i)=>`<div class="card rh" onclick="selR(${i})" style="border-left:3px solid #2d2420;cursor:pointer">
+        <div style="font-weight:700;font-size:13px;margin-bottom:6px">${r.n}</div>
+        <div style="font-size:12px;color:#888;margin-bottom:2px">📅 ${r.d}</div>
+        <div style="font-size:12px;color:#888;margin-bottom:2px">✈️ ${r.tr}</div>
+        ${r.h&&r.h!=="—"?`<div style="font-size:12px;color:#888">🏨 ${r.h}</div>`:""}
+        <div style="font-size:12px;margin-top:8px"><b>${(r.t||[]).filter(t=>t.s==="fix").length}</b> fixe Termine</div>
+      </div>`).join("")}
+    </div>`;
+  }
+
+  else if(ST.tab==="reisen"&&ST.selR!==null){
+    const r=DB.reisen[ST.selR];
+    html+=`<button class="back-btn" onclick="go('selR',null)">← Zurück</button>
+    <div style="font-family:'DM Serif Display',serif;font-size:19px;margin-bottom:8px">${r.n}</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:20px">
+      ${[r.d,r.tr,r.h&&r.h!=="—"?r.h:null].filter(Boolean).map(v=>`<div style="background:#f4f1ee;border-radius:8px;padding:7px 13px;font-size:13px">${v}</div>`).join("")}
+    </div>
+    <div style="background:#fff;border-radius:13px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.06)">
+    <table><thead><tr>${["Firma","Person","Zeitslot","Status","Notiz"].map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>
+    ${(r.t||[]).map((t,i)=>`<tr style="background:${i%2===0?"#fff":"#fdfcfb"}">
+      <td style="font-weight:600">${t.f}</td>
+      <td style="color:#555">${t.p||"—"}</td>
+      <td>${t.z}</td>
+      <td><span class="chip" style="background:${t.s==="fix"?"#e8f5e9":"#fff8e1"};color:${t.s==="fix"?"#2e7d32":"#b45309"}">${t.s}</span></td>
+      <td style="font-size:12px;color:#777">${t.no||"—"}</td>
+    </tr>`).join("")}
+    </tbody></table></div>`;
+  }
+
+  // ── LINDE
+  else if(ST.tab==="linde"){
+    const ja=DB.linde.filter(l=>l.f==="JA").length;
+    const nf=DB.linde.filter(l=>l.f==="KEIN FEEDBACK").length;
+    const ng=DB.linde.filter(l=>l.f==="NACHGEFASST").length;
+    html+=`<div style="font-family:'DM Serif Display',serif;font-size:19px;margin-bottom:16px">🪑 LINDE Chair – Seeding</div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:20px">
+      <div class="stat"><div style="font-size:24px;font-weight:700;color:#2e7d32">${ja}</div><div style="font-size:11px;color:#2e7d32;margin-top:2px">Bestätigt</div></div>
+      <div class="stat"><div style="font-size:24px;font-weight:700;color:#c62828">${nf}</div><div style="font-size:11px;color:#c62828;margin-top:2px">Kein Feedback</div></div>
+      <div class="stat"><div style="font-size:24px;font-weight:700;color:#b45309">${ng}</div><div style="font-size:11px;color:#b45309;margin-top:2px">Nachgefasst</div></div>
+    </div>
+    <div style="background:#fff;border-radius:13px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.06)">
+    <table><thead><tr>${["Kontakt","Feedback","Ausgesuchte Variante","Notiz",""].map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>
+    ${DB.linde.map((l,i)=>{
+      const fc=l.f==="JA"?"#e8f5e9":l.f==="NACHGEFASST"?"#fff8e1":"#fce4ec";
+      const ft=l.f==="JA"?"#2e7d32":l.f==="NACHGEFASST"?"#b45309":"#c62828";
+      return `<tr style="background:${i%2===0?"#fff":"#fdfcfb"}">
+        <td style="font-weight:600">${l.k}</td>
+        <td><select onchange="updateLinde(${i},'f',this.value)" style="width:auto;padding:3px 8px;font-size:12px;border-color:#e0d8d0">
+          ${["JA","KEIN FEEDBACK","NACHGEFASST"].map(o=>`<option${l.f===o?" selected":""}>${o}</option>`).join("")}
+        </select></td>
+        <td style="font-size:12px;color:#555">${l.v}</td>
+        <td><input value="${(l.n||"").replace(/"/g,'&quot;')}" onchange="updateLinde(${i},'n',this.value)" style="font-size:12px;padding:4px 8px;border-color:#e0d8d0" placeholder="Notiz..."></td>
+        <td></td>
+      </tr>`;
+    }).join("")}
+    </tbody></table></div>`;
+  }
+
+  // ── KONDITIONEN
+  else if(ST.tab==="konditionen"){
+    html+=`<div style="font-family:'DM Serif Display',serif;font-size:19px;margin-bottom:16px">📊 Händler-Konditionen</div>
+    <div style="display:flex;flex-direction:column;gap:12px">
+    ${DB.konditionen.map(k=>`<div class="card" style="border-left:4px solid ${k.col}">
+      <div style="font-weight:700;font-size:14px;margin-bottom:12px">${k.p}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px">
+        ${[["Konditionen",k.k],["Drop Ship",k.d],["Versand",k.v],["Anforderung",k.a],["Ausst.-Rabatt",k.ar],["Prämie",k.pr]].map(([l,v])=>`<div style="background:#f9f6f3;border-radius:8px;padding:8px 10px"><div style="font-size:10px;color:#888;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:3px">${l}</div><div style="font-size:13px;font-weight:600">${v||"—"}</div></div>`).join("")}
+      </div>
+    </div>`).join("")}
+    </div>`;
+  }
+
+  html+=`</div>`;
+
+  // ── MODAL
+  if(ST.modal==="edit"||ST.modal==="new"){
+    const d=ST.editData||{};
+    const isNew=ST.modal==="new";
+    html+=`<div class="modal-bg" onclick="closeModal()">
+    <div class="modal" onclick="event.stopPropagation()">
+      <div style="font-family:'DM Serif Display',serif;font-size:19px;margin-bottom:20px">${isNew?"Neuer Kontakt":"Kontakt bearbeiten"}</div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Firma *</label><input id="f_firma" value="${(d.firma||"").replace(/"/g,'&quot;')}" placeholder="Firmenname"></div>
+        <div class="form-group"><label class="form-label">Kontakt</label><input id="f_k" value="${(d.k||"").replace(/"/g,'&quot;')}" placeholder="Name"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">E-Mail</label><input id="f_e" type="email" value="${(d.e||"").replace(/"/g,'&quot;')}" placeholder="email@firma.de"></div>
+        <div class="form-group"><label class="form-label">Telefon</label><input id="f_t" value="${(d.t||"").replace(/"/g,'&quot;')}" placeholder="+49 ..."></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Ort</label><input id="f_ort" value="${(d.ort||"").replace(/"/g,'&quot;')}" placeholder="Stadt"></div>
+        <div class="form-group"><label class="form-label">Land</label>
+          <select id="f_land" style="width:100%">${["Deutschland","Schweiz","Österreich","Niederlande"].map(o=>`<option${(d.land||"Deutschland")===o?" selected":""}>${o}</option>`).join("")}</select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Status</label>
+          <select id="f_s" style="width:100%">${["aktiv","inaktiv"].map(o=>`<option${(d.s||"aktiv")===o?" selected":""}>${o}</option>`).join("")}</select>
+        </div>
+        <div class="form-group"><label class="form-label">Liste</label>
+          <select id="f_liste" style="width:100%">${["Prio","B"].map(o=>`<option${(d.liste||"Prio")===o?" selected":""}>${o}</option>`).join("")}</select>
+        </div>
+      </div>
+      <div class="form-group"><label class="form-label">Reise 2025</label><input id="f_r25" value="${(d.r25||"").replace(/"/g,'&quot;')}" placeholder="KW xx Besuch..."></div>
+      <div class="form-group"><label class="form-label">Reise 2026</label><input id="f_r26" value="${(d.r26||"").replace(/"/g,'&quot;')}" placeholder="KW xx Besuch..."></div>
+      <div style="margin-bottom:12px">
+        <label class="form-label" style="margin-bottom:8px;display:block">Eigenschaften</label>
+        <div class="toggle-row">
+          ${[["b2c","B2C Händler"],["proj","Projekthändler"],["plan","Planung"],["aus","Ausstellung"],["pcon","pCON"],["stoff","Stofffächer"],["mbox","Musterbox"],["atel","Atelier"]].map(([key,lbl])=>`<div class="toggle${d[key]?" on":""}" id="tog_${key}" onclick="toggleProp('${key}')">${d[key]?"✓":""} ${lbl}</div>`).join("")}
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:20px">
+        <button class="btn-sec" onclick="closeModal()">Abbrechen</button>
+        <button class="btn" onclick="saveKunde(${isNew?"null":d.id})">${isNew?"Speichern":"Aktualisieren"}</button>
+      </div>
+    </div></div>`;
+  }
+
+  app.innerHTML=html;
+}
+
+// ── ACTIONS ─────────────────────────────────────────────
+function go(k,v){ST[k]=v;render()}
+function selC(id){ST.sel=id;render()}
+function selR(i){ST.selR=i;render()}
+
+function openNew(){
+  ST.modal="new";
+  ST.editData={b2c:false,proj:false,plan:false,aus:false,pcon:false,stoff:false,mbox:false,atel:false};
+  render();
+}
+function openEdit(id){
+  const c=DB.kunden.find(x=>x.id===id);
+  ST.modal="edit"; ST.editData={...c}; render();
+}
+function closeModal(){ST.modal=null;ST.editData=null;render()}
+
+function toggleProp(key){
+  ST.editData[key]=!ST.editData[key];
+  const el=document.getElementById('tog_'+key);
+  if(el){
+    el.classList.toggle('on',ST.editData[key]);
+    el.textContent=(ST.editData[key]?"✓ ":"")+{b2c:"B2C Händler",proj:"Projekthändler",plan:"Planung",aus:"Ausstellung",pcon:"pCON",stoff:"Stofffächer",mbox:"Musterbox",atel:"Atelier"}[key];
+  }
+}
+
+async function saveKunde(id){
+  const data={
+    firma:document.getElementById('f_firma').value,
+    k:document.getElementById('f_k').value,
+    e:document.getElementById('f_e').value,
+    t:document.getElementById('f_t').value,
+    ort:document.getElementById('f_ort').value,
+    land:document.getElementById('f_land').value,
+    s:document.getElementById('f_s').value,
+    liste:document.getElementById('f_liste').value,
+    r25:document.getElementById('f_r25').value,
+    r26:document.getElementById('f_r26').value,
+    ...Object.fromEntries(['b2c','proj','plan','aus','pcon','stoff','mbox','atel'].map(k=>[k,ST.editData[k]||false]))
+  };
+  if(!data.firma){alert("Firma ist ein Pflichtfeld");return;}
+  if(id){
+    const updated=await api('PUT',`/kunden/${id}`,data);
+    DB.kunden=DB.kunden.map(c=>c.id===id?updated:c);
+    toast("✓ Kontakt aktualisiert");
+  } else {
+    const created=await api('POST','/kunden',data);
+    DB.kunden.push(created);
+    toast("✓ Kontakt gespeichert");
+  }
+  ST.modal=null; ST.editData=null;
+  if(id) ST.sel=id;
+  render();
+}
+
+async function deleteKunde(id){
+  if(!confirm("Kontakt wirklich löschen?"))return;
+  await api('DELETE',`/kunden/${id}`);
+  DB.kunden=DB.kunden.filter(c=>c.id!==id);
+  ST.sel=null;
+  toast("🗑 Kontakt gelöscht");
+  render();
+}
+
+async function updateLinde(idx,field,value){
+  DB.linde[idx][field]=value;
+  await api('PUT',`/linde/${idx}`,DB.linde[idx]);
+  toast("✓ Gespeichert");
+}
+
+// ── INIT ────────────────────────────────────────────────
+loadAll();
+</script>
+</body>
+</html>
